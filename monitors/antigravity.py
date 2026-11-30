@@ -30,9 +30,60 @@ _CACHE_LOCK = threading.Lock()
 # CDP failure backoff to avoid 1s timeout every 2s when IDE has no --remote-debugging-port
 _CDP_BACKOFF = {"last_fail_ts": 0.0, "port": None}
 _CDP_BACKOFF_SECONDS = 30.0
-# agy CLI /usage async cache (60s TTL, zero-cost official dual-window quota)
-_AGY_CLI_CACHE = {"ts": 0.0, "data": None, "bin_checked": False, "bin_path": None, "in_flight": False}
+# agy CLI /usage async cache (60s TTL on success; auto-pause on auth failure / timeout to prevent browser popup loops)
+_AGY_CLI_CACHE = {
+    "ts": 0.0,
+    "next_try_ts": 0.0,
+    "fail_count": 0,
+    "auth_paused": False,
+    "auth_snapshot": None,
+    "data": None,
+    "bin_checked": False,
+    "bin_path": None,
+    "in_flight": False,
+}
 _AGY_CLI_LOCK = threading.Lock()
+_AGY_AUTH_HINTS = (
+    "login",
+    "authenticate",
+    "unauthenticated",
+    "oauth",
+    "authorize",
+    "sign in",
+    "accounts.google.com",
+    "token expired",
+    "paste",
+    "verification code",
+    "please run",
+)
+
+
+def _get_agy_auth_mtime_snapshot():
+    """Return a lightweight mtime/size fingerprint of local agy CLI auth files to auto-resume after manual login."""
+    candidates = [
+        os.path.expanduser("~/.gemini/antigravity-cli"),
+        os.path.expanduser("~/.gemini/jetski-standalone-oauth-token"),
+    ]
+    snap = []
+    for base in candidates:
+        try:
+            if os.path.isfile(base):
+                st = os.stat(base)
+                snap.append((base, int(st.st_mtime), st.st_size))
+            elif os.path.isdir(base):
+                st = os.stat(base)
+                snap.append((base, int(st.st_mtime), 0))
+                for name in sorted(os.listdir(base))[:30]:
+                    if any(k in name.lower() for k in ("auth", "token", "cred", "oauth", "account", "state", "config")):
+                        fp = os.path.join(base, name)
+                        try:
+                            fst = os.stat(fp)
+                            snap.append((fp, int(fst.st_mtime), fst.st_size))
+                        except OSError:
+                            pass
+        except OSError:
+            pass
+    return tuple(snap)
 
 def parse_iso_ts(iso_str):
     if not iso_str:
@@ -175,17 +226,24 @@ def _format_reset_countdown(reset_ts, now_ts):
 def _run_agy_cli_probe(bin_path):
     env = dict(os.environ)
     env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+    env["BROWSER"] = "/usr/bin/false"
+    env["NO_BROWSER"] = "1"
     parsed_result = None
+    auth_needed = False
+    timed_out = False
     try:
         proc = subprocess.run(
-            [bin_path, "-p", "/usage", "--output-format", "json", "--print-timeout", "20s"],
+            [bin_path, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=25,
+            timeout=18,
             env=env,
         )
         raw_out = (proc.stdout or "").strip()
+        raw_err = (proc.stderr or "").strip()
+        combined_low = f"{raw_out}\n{raw_err}".lower()
+
         if proc.returncode == 0 and raw_out:
             env_obj = None
             for line in reversed(raw_out.splitlines()):
@@ -220,19 +278,46 @@ def _run_agy_cli_probe(bin_path):
                                 })
                     if buckets:
                         parsed_result = {"buckets": buckets, "tier": cmd_data.get("tier") or cmd_data.get("plan")}
+
+        if parsed_result is None and any(h in combined_low for h in _AGY_AUTH_HINTS):
+            auth_needed = True
+    except subprocess.TimeoutExpired:
+        # Hanging on OAuth/interactive prompt is the #1 cause of repeated browser popups
+        timed_out = True
+        auth_needed = True
     except Exception:
         parsed_result = None
 
+    now = time.time()
     with _AGY_CLI_LOCK:
-        _AGY_CLI_CACHE["ts"] = time.time()
+        _AGY_CLI_CACHE["ts"] = now
         if parsed_result is not None:
             _AGY_CLI_CACHE["data"] = parsed_result
+            _AGY_CLI_CACHE["fail_count"] = 0
+            _AGY_CLI_CACHE["auth_paused"] = False
+            _AGY_CLI_CACHE["auth_snapshot"] = None
+            _AGY_CLI_CACHE["next_try_ts"] = now + 60.0
+        elif auth_needed:
+            # Pause background agy probing until user completes `agy` login in terminal (auto-resumes on auth file change)
+            _AGY_CLI_CACHE["auth_paused"] = True
+            _AGY_CLI_CACHE["auth_snapshot"] = _get_agy_auth_mtime_snapshot()
+            _AGY_CLI_CACHE["fail_count"] = _AGY_CLI_CACHE.get("fail_count", 0) + 1
+            _AGY_CLI_CACHE["next_try_ts"] = now + 3600.0
+            reason = "timeout (suspected interactive login)" if timed_out else "auth/login required"
+            print(f"[Antigravity] agy CLI paused due to {reason}; will auto-resume after manual `agy` login.")
+        else:
+            # Exponential backoff on transient errors: 5m -> 15m -> 30m -> 60m
+            fails = _AGY_CLI_CACHE.get("fail_count", 0) + 1
+            _AGY_CLI_CACHE["fail_count"] = fails
+            backoff = min(3600.0, 300.0 * (2 ** min(fails - 1, 4)))
+            _AGY_CLI_CACHE["next_try_ts"] = now + backoff
         _AGY_CLI_CACHE["in_flight"] = False
 
 def fetch_agy_cli_usage():
     """
     Non-blocking official Antigravity dual-window (5h + weekly) quota via `agy -p /usage --output-format json`.
-    Refreshes asynchronously in a background thread every 60s so 2s polling never stalls.
+    Refreshes asynchronously every 60s when healthy; automatically pauses on auth failure or timeout
+    (preventing browser popup loops) and auto-resumes once local agy auth files update.
     """
     now = time.time()
     trigger_path = None
@@ -242,7 +327,18 @@ def fetch_agy_cli_usage():
             _AGY_CLI_CACHE["bin_checked"] = True
         bin_path = _AGY_CLI_CACHE["bin_path"]
         cached = _AGY_CLI_CACHE["data"]
-        if bin_path and not _AGY_CLI_CACHE["in_flight"] and (now - _AGY_CLI_CACHE["ts"]) >= 60.0:
+
+        if _AGY_CLI_CACHE.get("auth_paused"):
+            curr_snap = _get_agy_auth_mtime_snapshot()
+            if curr_snap != _AGY_CLI_CACHE.get("auth_snapshot"):
+                # User completed manual `agy` login in terminal -> auto-resume immediately
+                _AGY_CLI_CACHE["auth_paused"] = False
+                _AGY_CLI_CACHE["fail_count"] = 0
+                _AGY_CLI_CACHE["next_try_ts"] = 0.0
+            else:
+                return cached
+
+        if bin_path and not _AGY_CLI_CACHE["in_flight"] and now >= _AGY_CLI_CACHE.get("next_try_ts", 0.0):
             _AGY_CLI_CACHE["in_flight"] = True
             trigger_path = bin_path
 
@@ -560,6 +656,12 @@ def get_antigravity_status():
     # 3. 优先通过官方 agy CLI (/usage) 获取完整双窗口 (Gemini 5h/周 + Claude&GPT 5h/周)，其次 CDP 直连，最后本地日志
     agy_cli_data = fetch_agy_cli_usage()
     now_ts = int(time.time())
+
+    with _AGY_CLI_LOCK:
+        agy_paused = bool(_AGY_CLI_CACHE.get("auth_paused"))
+    if agy_paused:
+        status["agy_auth_required"] = True
+        status["data_source"] = "本地日志估算 (agy CLI 需终端重新登录)"
 
     if agy_cli_data and agy_cli_data.get("buckets"):
         status["data_source"] = "官方 agy CLI 双窗口直连"
