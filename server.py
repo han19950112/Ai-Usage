@@ -636,6 +636,13 @@ class CockpitHandler(BaseHTTPRequestHandler):
         # 1.6 启动 WorkBuddy 官方插件扫码登录 (免 7 天 Cookie 过期)
         if path == "/api/workbuddy/auth/start":
             res = start_workbuddy_web_login()
+            auth_url = str(res.get("auth_url") or "")
+            if res.get("success") and auth_url.startswith("https://") and req_json.get("open_browser", True) and sys.platform == "darwin":
+                try:
+                    subprocess.Popen(["open", auth_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    res["browser_opened"] = True
+                except Exception:
+                    res["browser_opened"] = False
             self.send_json(res)
             return
 

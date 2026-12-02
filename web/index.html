@@ -2699,8 +2699,12 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
           if (hint) { hint.innerText = '❌ ' + (res.message || '发起失败'); hint.style.color = 'var(--red)'; }
           return;
         }
-        window.open(res.auth_url, '_blank');
-        if (hint) hint.innerText = '📱 已打开登录页，请扫码确认...';
+        if (!res.browser_opened) {
+          window.open(res.auth_url, '_blank');
+        }
+        if (hint) {
+          hint.innerHTML = `📱 已唤起默认浏览器，请扫码确认 · <a href="${escapeHtml(res.auth_url)}" target="_blank" style="color:var(--accent); text-decoration:underline;">手动打开</a> · <a href="#" onclick="navigator.clipboard?.writeText('${escapeHtml(res.auth_url)}'); showToast('已复制登录链接','📋'); return false;" style="color:var(--accent); text-decoration:underline;">复制链接</a>`;
+        }
         if (wbOAuthPollTimer) clearInterval(wbOAuthPollTimer);
         let tries = 0;
         wbOAuthPollTimer = setInterval(async () => {
