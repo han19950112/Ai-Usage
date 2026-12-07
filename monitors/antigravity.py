@@ -282,9 +282,8 @@ def _run_agy_cli_probe(bin_path):
         if parsed_result is None and any(h in combined_low for h in _AGY_AUTH_HINTS):
             auth_needed = True
     except subprocess.TimeoutExpired:
-        # Hanging on OAuth/interactive prompt is the #1 cause of repeated browser popups
+        # Transient network/proxy/sleep-wake timeout: use backoff, NOT permanent auth_paused
         timed_out = True
-        auth_needed = True
     except Exception:
         parsed_result = None
 
@@ -293,31 +292,49 @@ def _run_agy_cli_probe(bin_path):
         _AGY_CLI_CACHE["ts"] = now
         if parsed_result is not None:
             _AGY_CLI_CACHE["data"] = parsed_result
+            _AGY_CLI_CACHE["data_ts"] = now
             _AGY_CLI_CACHE["fail_count"] = 0
             _AGY_CLI_CACHE["auth_paused"] = False
             _AGY_CLI_CACHE["auth_snapshot"] = None
             _AGY_CLI_CACHE["next_try_ts"] = now + 60.0
         elif auth_needed:
-            # Pause background agy probing until user completes `agy` login in terminal (auto-resumes on auth file change)
+            # Explicit auth/login required: pause until user re-authenticates (auto-resumes on auth file change)
             _AGY_CLI_CACHE["auth_paused"] = True
             _AGY_CLI_CACHE["auth_snapshot"] = _get_agy_auth_mtime_snapshot()
             _AGY_CLI_CACHE["fail_count"] = _AGY_CLI_CACHE.get("fail_count", 0) + 1
             _AGY_CLI_CACHE["next_try_ts"] = now + 3600.0
-            reason = "timeout (suspected interactive login)" if timed_out else "auth/login required"
-            print(f"[Antigravity] agy CLI paused due to {reason}; will auto-resume after manual `agy` login.")
+            print("[Antigravity] agy CLI paused due to explicit auth/login required; will auto-resume after `agy` login.")
         else:
-            # Exponential backoff on transient errors: 5m -> 15m -> 30m -> 60m
+            # Transient error or sleep-wake timeout: gentle backoff (90s -> 180s -> 360s -> max 600s) so it self-heals
             fails = _AGY_CLI_CACHE.get("fail_count", 0) + 1
             _AGY_CLI_CACHE["fail_count"] = fails
-            backoff = min(3600.0, 300.0 * (2 ** min(fails - 1, 4)))
+            backoff = min(600.0, 90.0 * (2 ** min(fails - 1, 3)))
             _AGY_CLI_CACHE["next_try_ts"] = now + backoff
+            if timed_out:
+                print(f"[Antigravity] agy CLI probe timed out (attempt #{fails}); retrying in {int(backoff)}s.")
         _AGY_CLI_CACHE["in_flight"] = False
+
+def force_refresh_agy_cli():
+    """Force an immediate synchronous refresh of agy CLI /usage (used by manual Refresh button)."""
+    with _AGY_CLI_LOCK:
+        if not _AGY_CLI_CACHE["bin_checked"]:
+            _AGY_CLI_CACHE["bin_path"] = _find_agy_binary()
+            _AGY_CLI_CACHE["bin_checked"] = True
+        bin_path = _AGY_CLI_CACHE["bin_path"]
+        _AGY_CLI_CACHE["auth_paused"] = False
+        _AGY_CLI_CACHE["fail_count"] = 0
+        _AGY_CLI_CACHE["next_try_ts"] = 0.0
+        if not bin_path or _AGY_CLI_CACHE["in_flight"]:
+            return _AGY_CLI_CACHE["data"]
+        _AGY_CLI_CACHE["in_flight"] = True
+    _run_agy_cli_probe(bin_path)
+    with _AGY_CLI_LOCK:
+        return _AGY_CLI_CACHE["data"]
 
 def fetch_agy_cli_usage():
     """
     Non-blocking official Antigravity dual-window (5h + weekly) quota via `agy -p /usage --output-format json`.
-    Refreshes asynchronously every 60s when healthy; automatically pauses on auth failure or timeout
-    (preventing browser popup loops) and auto-resumes once local agy auth files update.
+    Refreshes asynchronously every 60s when healthy; pauses only on explicit auth failure and uses gentle backoff on timeouts.
     """
     now = time.time()
     trigger_path = None
@@ -327,16 +344,17 @@ def fetch_agy_cli_usage():
             _AGY_CLI_CACHE["bin_checked"] = True
         bin_path = _AGY_CLI_CACHE["bin_path"]
         cached = _AGY_CLI_CACHE["data"]
+        data_age = now - float(_AGY_CLI_CACHE.get("data_ts") or 0.0)
 
         if _AGY_CLI_CACHE.get("auth_paused"):
             curr_snap = _get_agy_auth_mtime_snapshot()
             if curr_snap != _AGY_CLI_CACHE.get("auth_snapshot"):
-                # User completed manual `agy` login in terminal -> auto-resume immediately
                 _AGY_CLI_CACHE["auth_paused"] = False
                 _AGY_CLI_CACHE["fail_count"] = 0
                 _AGY_CLI_CACHE["next_try_ts"] = 0.0
             else:
-                return cached
+                # Never masquerade stale data (>10 min old) as live official quota while paused
+                return cached if (cached and data_age < 600.0) else None
 
         if bin_path and not _AGY_CLI_CACHE["in_flight"] and now >= _AGY_CLI_CACHE.get("next_try_ts", 0.0):
             _AGY_CLI_CACHE["in_flight"] = True

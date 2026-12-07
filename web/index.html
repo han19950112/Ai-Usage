@@ -1273,7 +1273,8 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
     // =========================================================================
     async function fetchStatus(showFeedback = false) {
       try {
-        const resp = await fetch('/api/status');
+        const url = showFeedback ? '/api/status?refresh=1' : '/api/status';
+        const resp = await fetch(url);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const data = await resp.json();
         renderDashboard(data);

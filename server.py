@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 
-from monitors.antigravity import get_antigravity_status
+from monitors.antigravity import get_antigravity_status, force_refresh_agy_cli
 from monitors.codex import get_codex_status, consume_codex_reset_credit
 from monitors.volcengine import get_volcengine_plan_status
 from monitors.workbuddy import (
@@ -518,6 +518,13 @@ class CockpitHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/status":
+            qs = parse_qs(parsed.query)
+            if qs.get("refresh", ["0"])[0] in ("1", "true", "yes"):
+                try:
+                    force_refresh_agy_cli()
+                    update_all_status(notify=True)
+                except Exception:
+                    pass
             with STATUS_LOCK:
                 data = dict(LATEST_STATUS)
             self.send_json(data)
