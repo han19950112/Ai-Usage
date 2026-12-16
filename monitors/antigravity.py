@@ -44,17 +44,12 @@ _AGY_CLI_CACHE = {
 }
 _AGY_CLI_LOCK = threading.Lock()
 _AGY_AUTH_HINTS = (
-    "login",
-    "authenticate",
-    "unauthenticated",
-    "oauth",
-    "authorize",
-    "sign in",
-    "accounts.google.com",
-    "token expired",
-    "paste",
+    "accounts.google.com/o/oauth2",
     "verification code",
-    "please run",
+    "paste the code",
+    "not logged in",
+    "please log in",
+    "no active credentials",
 )
 
 
@@ -233,11 +228,11 @@ def _run_agy_cli_probe(bin_path):
     timed_out = False
     try:
         proc = subprocess.run(
-            [bin_path, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s"],
+            [bin_path, "-p", "/usage", "--output-format", "json", "--print-timeout", "22s"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=18,
+            timeout=25,
             env=env,
         )
         raw_out = (proc.stdout or "").strip()
@@ -281,6 +276,10 @@ def _run_agy_cli_probe(bin_path):
 
         if parsed_result is None and any(h in combined_low for h in _AGY_AUTH_HINTS):
             auth_needed = True
+        elif parsed_result is None:
+            snippet = (raw_err or raw_out).replace("\n", " ")[:140]
+            if snippet:
+                print(f"[Antigravity] agy CLI probe returned rc={proc.returncode}: {snippet}")
     except subprocess.TimeoutExpired:
         # Transient network/proxy/sleep-wake timeout: use backoff, NOT permanent auth_paused
         timed_out = True
@@ -294,16 +293,21 @@ def _run_agy_cli_probe(bin_path):
             _AGY_CLI_CACHE["data"] = parsed_result
             _AGY_CLI_CACHE["data_ts"] = now
             _AGY_CLI_CACHE["fail_count"] = 0
+            _AGY_CLI_CACHE["auth_fail_count"] = 0
             _AGY_CLI_CACHE["auth_paused"] = False
             _AGY_CLI_CACHE["auth_snapshot"] = None
             _AGY_CLI_CACHE["next_try_ts"] = now + 60.0
         elif auth_needed:
-            # Explicit auth/login required: pause until user re-authenticates (auto-resumes on auth file change)
-            _AGY_CLI_CACHE["auth_paused"] = True
-            _AGY_CLI_CACHE["auth_snapshot"] = _get_agy_auth_mtime_snapshot()
-            _AGY_CLI_CACHE["fail_count"] = _AGY_CLI_CACHE.get("fail_count", 0) + 1
-            _AGY_CLI_CACHE["next_try_ts"] = now + 3600.0
-            print("[Antigravity] agy CLI paused due to explicit auth/login required; will auto-resume after `agy` login.")
+            # Require 2 consecutive explicit interactive-login prompts before pausing, and still self-heal check every 30 min
+            af = _AGY_CLI_CACHE.get("auth_fail_count", 0) + 1
+            _AGY_CLI_CACHE["auth_fail_count"] = af
+            if af >= 2:
+                _AGY_CLI_CACHE["auth_paused"] = True
+                _AGY_CLI_CACHE["auth_snapshot"] = _get_agy_auth_mtime_snapshot()
+                _AGY_CLI_CACHE["next_try_ts"] = now + 1800.0
+                print("[Antigravity] agy CLI paused (2x explicit login prompt); auto-resumes on `agy` login or 30m check.")
+            else:
+                _AGY_CLI_CACHE["next_try_ts"] = now + 180.0
         else:
             # Transient error or sleep-wake timeout: gentle backoff (90s -> 180s -> 360s -> max 600s) so it self-heals
             fails = _AGY_CLI_CACHE.get("fail_count", 0) + 1
@@ -348,13 +352,14 @@ def fetch_agy_cli_usage():
 
         if _AGY_CLI_CACHE.get("auth_paused"):
             curr_snap = _get_agy_auth_mtime_snapshot()
-            if curr_snap != _AGY_CLI_CACHE.get("auth_snapshot"):
+            if curr_snap != _AGY_CLI_CACHE.get("auth_snapshot") or now >= _AGY_CLI_CACHE.get("next_try_ts", 0.0):
                 _AGY_CLI_CACHE["auth_paused"] = False
+                _AGY_CLI_CACHE["auth_fail_count"] = 0
                 _AGY_CLI_CACHE["fail_count"] = 0
                 _AGY_CLI_CACHE["next_try_ts"] = 0.0
             else:
-                # Never masquerade stale data (>10 min old) as live official quota while paused
-                return cached if (cached and data_age < 600.0) else None
+                # Never masquerade stale data (>15 min old) as live official quota while paused
+                return cached if (cached and data_age < 900.0) else None
 
         if bin_path and not _AGY_CLI_CACHE["in_flight"] and now >= _AGY_CLI_CACHE.get("next_try_ts", 0.0):
             _AGY_CLI_CACHE["in_flight"] = True
