@@ -31,7 +31,9 @@ from monitors.codex import get_codex_status, consume_codex_reset_credit
 from monitors.deepseek import get_deepseek_status
 from monitors.workbuddy import (
     get_workbuddy_status,
+    get_workbuddy_intl_status,
     run_workbuddy_checkin,
+    run_workbuddy_intl_checkin,
     start_workbuddy_web_login,
     poll_workbuddy_web_login,
     refresh_workbuddy_token,
@@ -61,6 +63,7 @@ def load_config():
         "server": {"host": "127.0.0.1", "port": 5999},
         "deepseek": {"enabled": True, "demo_mode": False, "base_url": "https://api.deepseek.com", "model": "deepseek-chat", "check_interval_seconds": 300},
         "workbuddy": {"enabled": True, "demo_mode": False, "auto_checkin_enabled": True, "checkin_time": "09:00"},
+        "workbuddy_intl": {"enabled": True, "demo_mode": False, "auto_checkin_enabled": True, "checkin_time": "09:00"},
         "circuit_breaker": {"threshold": 90.0},
     }
 
@@ -186,6 +189,7 @@ LATEST_STATUS = {
     "codex": {},
     "deepseek": {},
     "workbuddy": {},
+    "workbuddy_intl": {},
     "mission_control": {}
 }
 
@@ -225,6 +229,7 @@ def update_all_status(notify=True):
     cdx = get_codex_status()
     ds = get_deepseek_status(cfg.get("deepseek", {}))
     wb = get_workbuddy_status(cfg.get("workbuddy", {}))
+    wb_intl = get_workbuddy_intl_status(cfg.get("workbuddy_intl", {}))
 
     with STATUS_LOCK:
         LATEST_STATUS["server_time"] = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -232,6 +237,7 @@ def update_all_status(notify=True):
         LATEST_STATUS["codex"] = cdx
         LATEST_STATUS["deepseek"] = ds
         LATEST_STATUS["workbuddy"] = wb
+        LATEST_STATUS["workbuddy_intl"] = wb_intl
         LATEST_STATUS["circuit_breaker"] = dict(CIRCUIT_BREAKER)
         LATEST_STATUS["mission_control"] = mc.get_snapshot()
         snapshot = dict(LATEST_STATUS)
@@ -254,7 +260,12 @@ def background_scheduler():
     wb_cfg = cfg.get("workbuddy", {})
     if wb_cfg.get("auto_checkin_enabled", True) and (wb_cfg.get("token") or wb_cfg.get("cookie") or wb_cfg.get("demo_mode")):
         res = run_workbuddy_checkin(wb_cfg, force=False)
-        print(f"[WorkBuddy] 启动自检签到: {res.get('message')}")
+        print(f"[WorkBuddy CN] 启动自检签到: {res.get('message')}")
+        update_all_status(notify=True)
+    wbi_cfg = cfg.get("workbuddy_intl", {})
+    if wbi_cfg.get("auto_checkin_enabled", True) and (wbi_cfg.get("token") or wbi_cfg.get("cookie") or wbi_cfg.get("demo_mode")):
+        res_i = run_workbuddy_intl_checkin(wbi_cfg, force=False)
+        print(f"[WorkBuddy Intl] 启动自检签到: {res_i.get('message')}")
         update_all_status(notify=True)
 
     last_ds_check = time.time()
@@ -281,15 +292,22 @@ def background_scheduler():
             if (not is_paused and current_time_str == target_time and last_day_checked != today_str):
                 wb_cfg = cfg.get("workbuddy", {})
                 if wb_cfg.get("auto_checkin_enabled", True):
-                    print(f"[WorkBuddy] 触发每日定时签到 ({target_time})")
+                    print(f"[WorkBuddy CN] 触发每日定时签到 ({target_time})")
                     res = run_workbuddy_checkin(wb_cfg, force=False)
-                    print(f"[WorkBuddy] 定时签到结果: {res.get('message')}")
-                    last_day_checked = today_str
+                    print(f"[WorkBuddy CN] 定时签到结果: {res.get('message')}")
                     if res.get("success") and not res.get("already_done"):
-                        send_macos_notification("🎁 WorkBuddy 每日签到成功", res.get("message", "已领取每日积分"))
+                        send_macos_notification("🎁 WorkBuddy 国内版签到成功", res.get("message", "已领取每日积分"))
                     elif not res.get("success"):
-                        send_macos_notification("⚠️ WorkBuddy 定时签到失败", res.get("message", "请检查 Cookie 是否过期"))
-                    update_all_status(notify=True)
+                        send_macos_notification("⚠️ WorkBuddy 国内版签到失败", res.get("message", "请检查登录态"))
+                wbi_cfg = cfg.get("workbuddy_intl", {})
+                if wbi_cfg.get("auto_checkin_enabled", True) and (wbi_cfg.get("token") or wbi_cfg.get("cookie") or wbi_cfg.get("demo_mode")):
+                    print(f"[WorkBuddy Intl] 触发每日定时签到 ({target_time})")
+                    res_i = run_workbuddy_intl_checkin(wbi_cfg, force=False)
+                    print(f"[WorkBuddy Intl] 定时签到结果: {res_i.get('message')}")
+                    if res_i.get("success") and not res_i.get("already_done"):
+                        send_macos_notification("🎁 WorkBuddy 国际版签到成功", res_i.get("message", "已领取每日积分"))
+                last_day_checked = today_str
+                update_all_status(notify=True)
 
             # 2. 自适应状态轮询与熔断监测 (有活跃前端连接时 3s，后台静默无人查看时自动降频至 15s)
             active_clients = EVENT_HUB.client_count()
@@ -299,6 +317,7 @@ def background_scheduler():
                 ag = get_antigravity_status()
                 cdx = get_codex_status()
                 wb = get_workbuddy_status(cfg.get("workbuddy", {}))
+                wb_intl = get_workbuddy_intl_status(cfg.get("workbuddy_intl", {}))
 
                 # WorkBuddy Cookie/Token 过期处理：先尝试用 refresh_token 自动续期，失败再通知
                 if wb.get("auth_expired"):
@@ -355,6 +374,7 @@ def background_scheduler():
                     LATEST_STATUS["antigravity"] = ag
                     LATEST_STATUS["codex"] = cdx
                     LATEST_STATUS["workbuddy"] = wb
+                    LATEST_STATUS["workbuddy_intl"] = wb_intl
                     LATEST_STATUS["circuit_breaker"] = dict(CIRCUIT_BREAKER)
                     snapshot = dict(LATEST_STATUS)
 
@@ -579,17 +599,25 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 raw_val = wb_cfg.pop(secret_key, "")
                 wb_cfg[f"{secret_key}_configured"] = bool(raw_val and str(raw_val).strip())
                 wb_cfg[f"{secret_key}_masked"] = _mask_secret(raw_val)
+            wbi_cfg = safe_cfg.setdefault("workbuddy_intl", {})
+            wbi_cfg["checkin_url"] = wbi_cfg.get("checkin_url") or "https://www.workbuddy.ai/v2/billing/meter/daily-checkin"
+            for secret_key in ("token", "cookie", "refresh_token"):
+                raw_val = wbi_cfg.pop(secret_key, "")
+                wbi_cfg[f"{secret_key}_configured"] = bool(raw_val and str(raw_val).strip())
+                wbi_cfg[f"{secret_key}_masked"] = _mask_secret(raw_val)
             cb_cfg = safe_cfg.setdefault("circuit_breaker", {})
             cb_cfg.setdefault("threshold", 90.0)
             self.send_json(safe_cfg)
             return
 
         if path == "/api/workbuddy/auth/poll":
+            ed = parse_qs(parsed.query).get("edition", ["cn"])[0]
+            cfg_key = "workbuddy_intl" if ed == "intl" else "workbuddy"
             def _save_wb_tokens(upd):
                 c = load_config()
-                c.setdefault("workbuddy", {}).update(upd)
+                c.setdefault(cfg_key, {}).update(upd)
                 save_config(c)
-            res = poll_workbuddy_web_login(save_callback=_save_wb_tokens)
+            res = poll_workbuddy_web_login(save_callback=_save_wb_tokens, edition=ed)
             if res.get("status") == "success":
                 update_all_status(notify=True)
             self.send_json(res)
@@ -621,12 +649,15 @@ class CockpitHandler(BaseHTTPRequestHandler):
         except Exception:
             req_json = {}
 
-        # 1. 触发手动签到
+        # 1. 触发手动签到 (支持 edition: "cn" | "intl")
         if path == "/api/checkin/run":
             cfg = load_config()
-            wb_cfg = cfg.get("workbuddy", {})
+            ed = str(req_json.get("edition") or "cn").lower()
             force = req_json.get("force", True)
-            res = run_workbuddy_checkin(wb_cfg, force=force)
+            if ed == "intl":
+                res = run_workbuddy_intl_checkin(cfg.get("workbuddy_intl", {}), force=force)
+            else:
+                res = run_workbuddy_checkin(cfg.get("workbuddy", {}), force=force)
             update_all_status(notify=True)
             self.send_json(res)
             return
@@ -640,9 +671,10 @@ class CockpitHandler(BaseHTTPRequestHandler):
             self.send_json(res)
             return
 
-        # 1.6 启动 WorkBuddy 官方插件扫码登录 (免 7 天 Cookie 过期)
+        # 1.6 启动 WorkBuddy 官方插件扫码登录 (支持 edition: "cn" | "intl")
         if path == "/api/workbuddy/auth/start":
-            res = start_workbuddy_web_login()
+            ed = str(req_json.get("edition") or "cn").lower()
+            res = start_workbuddy_web_login(edition=ed)
             auth_url = str(res.get("auth_url") or "")
             if res.get("success") and auth_url.startswith("https://") and req_json.get("open_browser", True) and sys.platform == "darwin":
                 try:
@@ -670,6 +702,17 @@ class CockpitHandler(BaseHTTPRequestHandler):
                     wb_update.setdefault("token", "")
                     wb_update.setdefault("refresh_token", "")
                 cfg.setdefault("workbuddy", {}).update(wb_update)
+            if isinstance(req_json.get("workbuddy_intl"), dict):
+                wbi_update = dict(req_json["workbuddy_intl"])
+                if "checkin_time" in wbi_update and not _is_valid_hhmm(wbi_update["checkin_time"]):
+                    self.send_json({"success": False, "message": "国际版签到时间格式错误，请使用 HH:MM（如 09:00）"}, code=400)
+                    return
+                if wbi_update.get("token"):
+                    wbi_update.setdefault("cookie", "")
+                elif wbi_update.get("cookie"):
+                    wbi_update.setdefault("token", "")
+                    wbi_update.setdefault("refresh_token", "")
+                cfg.setdefault("workbuddy_intl", {}).update(wbi_update)
             if isinstance(req_json.get("server"), dict):
                 cfg.setdefault("server", {}).update(req_json["server"])
             if isinstance(req_json.get("circuit_breaker"), dict):
