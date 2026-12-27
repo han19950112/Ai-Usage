@@ -3,7 +3,7 @@
 """
 Agent Cockpit - Unified Multi-Agent Execution & Dispatch Engine
 Inspired by coder/agentapi & BloopAI/vibe-kanban:
-- Dispatches real prompts/tasks to Antigravity (agy CLI), Volcengine Ark (streaming API),
+- Dispatches real prompts/tasks to Antigravity (agy CLI), DeepSeek (official streaming API),
   OpenAI Codex CLI, and WorkBuddy (codebuddy CLI).
 - Tracks running subprocesses, streams live logs, supports cancellation, and syncs
   task lifecycle directly with Mission Control (SQLite WAL).
@@ -77,11 +77,11 @@ def get_available_engines(config=None):
         ["codebuddy", "workbuddy"],
         ["/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy"],
     )
-    volc_cfg = config.get("volcengine") or {}
-    volc_ready = bool(str(volc_cfg.get("api_key") or "").strip())
+    ds_cfg = config.get("deepseek") or {}
+    ds_ready = bool(str(ds_cfg.get("api_key") or "").strip())
     return {
         "antigravity": {"ready": bool(agy_bin), "binary": agy_bin, "mode": "agy CLI (-p)"},
-        "volcengine": {"ready": volc_ready, "model": volc_cfg.get("model", "ark-code-latest"), "mode": "Ark Coding Plan Stream API"},
+        "deepseek": {"ready": ds_ready, "model": ds_cfg.get("model", "deepseek-chat"), "mode": "DeepSeek Official Stream API"},
         "codex": {"ready": bool(codex_bin), "binary": codex_bin, "mode": "codex exec CLI"},
         "workbuddy": {"ready": bool(wb_bin), "binary": wb_bin, "mode": "codebuddy CLI"},
     }
@@ -98,8 +98,12 @@ def resolve_target_agent(preferred_agent, latest_status=None, config=None, thres
 
     ag_q = (latest_status.get("antigravity") or {}).get("quota") or {}
     cdx = latest_status.get("codex") or {}
-    volc = latest_status.get("volcengine") or {}
+    ds = latest_status.get("deepseek") or {}
     wb = latest_status.get("workbuddy") or {}
+
+    ds_usage = 0.0
+    if ds.get("configured") and not ds.get("is_available", True):
+        ds_usage = 100.0
 
     usage_map = {
         "antigravity": max(
@@ -110,11 +114,7 @@ def resolve_target_agent(preferred_agent, latest_status=None, config=None, thres
             float((cdx.get("five_hour_usage") or {}).get("percent") or 0.0),
             float((cdx.get("weekly_usage") or {}).get("percent") or 0.0),
         ),
-        "volcengine": max(
-            float((volc.get("five_hour_quota") or {}).get("percent") or 0.0),
-            float((volc.get("weekly_quota") or {}).get("percent") or 0.0),
-            float((volc.get("monthly_quota") or {}).get("percent") or 0.0),
-        ),
+        "deepseek": ds_usage,
         "workbuddy": float(wb.get("used_percent") or 0.0),
     }
 
@@ -229,16 +229,12 @@ def cancel_run(run_id, on_update=None):
     return True
 
 
-def _stream_volcengine_chat(prompt, volc_cfg, on_chunk, cancel_event=None):
-    api_key = str(volc_cfg.get("api_key") or "").strip()
+def _stream_deepseek_chat(prompt, ds_cfg, on_chunk, cancel_event=None):
+    api_key = str(ds_cfg.get("api_key") or "").strip()
     if not api_key:
-        raise RuntimeError("未配置火山引擎 API Key，请在「⚙️ 凭据与设置」中填写")
-    base_url = str(volc_cfg.get("base_url") or "https://ark.cn-beijing.volces.com/api/v3").rstrip("/")
-    if api_key.startswith("ark-") and base_url.endswith("/api/v3"):
-        base_url = "https://ark.cn-beijing.volces.com/api/coding/v3"
-    model = str(volc_cfg.get("model") or "ark-code-latest").strip() or "ark-code-latest"
-    if api_key.startswith("ark-") and model == "doubao-seed-evolving":
-        model = "ark-code-latest"
+        raise RuntimeError("未配置 DeepSeek API Key，请在「⚙️ 凭据与设置」中填写")
+    base_url = str(ds_cfg.get("base_url") or "https://api.deepseek.com").rstrip("/")
+    model = str(ds_cfg.get("model") or "deepseek-chat").strip() or "deepseek-chat"
 
     url = f"{base_url}/chat/completions"
     payload = json.dumps({
@@ -255,7 +251,7 @@ def _stream_volcengine_chat(prompt, volc_cfg, on_chunk, cancel_event=None):
         "Accept": "text/event-stream",
     }
     ctx = ssl.create_default_context()
-    if volc_cfg.get("insecure_ssl", False):
+    if ds_cfg.get("insecure_ssl", False):
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
 
@@ -312,8 +308,8 @@ def stream_direct_chat(agent, message, config, on_chunk, latest_status=None, thr
     )
     if reroute_note:
         on_chunk(f"> {reroute_note}\n\n")
-    if agent == "volcengine":
-        _stream_volcengine_chat(message, (config or {}).get("volcengine") or {}, on_chunk)
+    if agent == "deepseek":
+        _stream_deepseek_chat(message, (config or {}).get("deepseek") or {}, on_chunk)
         return
 
     cmd = _build_cli_command(agent, message)
@@ -414,13 +410,13 @@ def dispatch_task(agent, prompt, title=None, cwd=None, priority="normal", config
         final_status = "done"
         err_msg = ""
         try:
-            if agent == "volcengine":
+            if agent == "deepseek":
                 cancel_ev = threading.Event()
                 with _RUNS_LOCK:
                     _PROCS[run_id] = cancel_ev
-                _stream_volcengine_chat(
+                _stream_deepseek_chat(
                     prompt,
-                    (config or {}).get("volcengine") or {},
+                    (config or {}).get("deepseek") or {},
                     lambda ch: (_append_output(run_id, ch), on_update() if on_update else None),
                     cancel_event=cancel_ev,
                 )

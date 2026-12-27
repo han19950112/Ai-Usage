@@ -70,7 +70,7 @@
     .emblem-ag { background: linear-gradient(135deg, rgba(79,156,249,0.18), rgba(99,102,241,0.14)); color: var(--accent); }
     .emblem-cdx { background: linear-gradient(135deg, rgba(52,199,89,0.16), rgba(16,185,129,0.12)); color: var(--green); }
     .emblem-wb { background: linear-gradient(135deg, rgba(14,165,233,0.16), rgba(56,189,248,0.12)); color: #0ea5e9; }
-    .emblem-volc { background: linear-gradient(135deg, rgba(229,160,13,0.16), rgba(167,139,250,0.14)); color: var(--yellow); }
+    .emblem-ds { background: linear-gradient(135deg, rgba(79,156,249,0.18), rgba(167,139,250,0.14)); color: var(--accent); }
 
     /* Left Sidebar Layout */
     .sidebar {
@@ -744,67 +744,60 @@
         </div>
       </div>
 
-      <!-- 4. 火山引擎 Plan API -->
+      <!-- 4. DeepSeek 官方 API -->
       <div class="card">
         <div>
           <div class="card-header">
             <div class="card-title">
-              <div class="brand-emblem emblem-volc">
-                <svg class="ico" style="width:18px;height:18px;" viewBox="0 0 24 24"><polygon points="12 2 2 21 22 21 12 2"/><polyline points="12 10 8 21 16 21 12 10"/></svg>
+              <div class="brand-emblem emblem-ds">
+                <svg class="ico" style="width:18px;height:18px;" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/><circle cx="12" cy="12" r="3"/><path d="M15 9l5-5"/><path d="M16 4h4v4"/></svg>
               </div>
               <div>
-                <h2>火山引擎 Agent Plan</h2>
-                <div class="card-subtitle" id="volcPlanExpire">订阅周期同步中</div>
+                <h2>DeepSeek 官方 API</h2>
+                <div class="card-subtitle" id="dsSubTitle">官方余额查询 · api.deepseek.com</div>
               </div>
             </div>
-            <div id="volcBadge" class="badge badge-stopped"><span class="dot"></span> 待配置</div>
+            <div id="dsBadge" class="badge badge-stopped"><span class="dot"></span> 待配置</div>
           </div>
 
           <div class="card-hero">
             <div>
-              <div class="hero-num" id="volcHeroVal">100%</div>
-              <div class="hero-caption">5h 剩余配额 · 模型 <span id="volcModel" style="color:var(--accent); font-weight:600;">-</span></div>
+              <div class="hero-num" id="dsTotalBalance">¥0.00</div>
+              <div class="hero-caption">账户总余额 (<span id="dsCurrency">CNY</span>) · 模型 <span id="dsModel" style="color:var(--accent); font-weight:600;">deepseek-chat</span></div>
             </div>
             <div class="hero-right">
-              <span class="highlight-pill" id="volcLatency">- ms</span>
-              <span style="font-size:11px; color:var(--text-muted); max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" id="volcMsg">-</span>
+              <span class="highlight-pill" id="dsLatency">- ms</span>
+              <span style="font-size:11px; color:var(--text-muted); max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" id="dsMsg">-</span>
             </div>
           </div>
 
           <div class="progress-stack">
             <div class="progress-box">
               <div class="progress-header">
-                <span><strong>5小时窗口</strong> · <span id="volcReset" style="color:var(--accent);">-</span></span>
-                <span id="volcPct" style="font-family:ui-monospace,monospace;">0%</span>
+                <span><strong>充值余额</strong></span>
+                <span id="dsToppedUp" style="font-family:ui-monospace,monospace;">¥0.00</span>
               </div>
-              <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="volcBar" style="width: 0%;"></div></div>
+              <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="dsBar" style="width: 0%;"></div></div>
             </div>
             <div class="progress-box">
               <div class="progress-header">
-                <span><strong>7天周窗口</strong> · <span id="volcWkReset" style="color:var(--purple);">-</span></span>
-                <span id="volcWkHuman" style="font-family:ui-monospace,monospace;">0%</span>
+                <span><strong>赠送余额</strong></span>
+                <span id="dsGranted" style="font-family:ui-monospace,monospace;">¥0.00</span>
               </div>
-              <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="volcWkBar" style="width: 0%;"></div></div>
+              <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="dsGrantedBar" style="width: 0%;"></div></div>
             </div>
           </div>
 
           <details class="card-more">
             <summary>
-              <span>月度总额度与重置到期时间表</span>
+              <span>接口状态与官方说明</span>
               <span class="more-chevron">▾</span>
             </summary>
             <div class="card-more-body">
-              <div class="progress-box">
-                <div class="progress-header">
-                  <span><strong>月度总窗口</strong> · <span id="volcMoReset" style="color:var(--green);">-</span></span>
-                  <span id="volcMoHuman" style="font-family:ui-monospace,monospace;">0%</span>
-                </div>
-                <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="volcMoBar" style="width: 0%;"></div></div>
-              </div>
               <div class="stat-list">
-                <div class="stat-row"><span>5小时重置到期</span><span class="val" id="volc5hExpire">随时可用</span></div>
-                <div class="stat-row"><span>7天周重置到期</span><span class="val" id="volcWkExpire">-</span></div>
-                <div class="stat-row"><span>月度重置到期</span><span class="val" id="volcMoExpire">-</span></div>
+                <div class="stat-row"><span>账户可用状态</span><span class="val" id="dsAvailText">-</span></div>
+                <div class="stat-row"><span>余额接口地址</span><span class="val" style="font-size:11px;">api.deepseek.com/user/balance</span></div>
+                <div class="stat-row"><span>最近检查时间</span><span class="val" id="dsLastCheck">-</span></div>
               </div>
             </div>
           </details>
@@ -859,7 +852,7 @@
               <input type="text" id="mcNewTitle" class="mc-input" style="flex:2; min-width:200px;" placeholder="输入要派发给 Agent 执行的真实指令（或任务标题）...">
               <select id="mcNewAgent" class="mc-input">
                 <option value="auto">🤖 智能路由 (自动选最充裕引擎)</option>
-                <option value="volcengine">🌋 火山引擎 Ark (实时流)</option>
+                <option value="deepseek">🐋 DeepSeek 官方 API (实时流)</option>
                 <option value="antigravity">⚡ Antigravity (agy CLI)</option>
                 <option value="workbuddy">🤖 WorkBuddy (codebuddy)</option>
                 <option value="codex">🧠 Codex (codex CLI)</option>
@@ -879,7 +872,7 @@
               <span style="color:var(--text-muted); font-weight:500;">🔀 多 Agent 并行对比：</span>
               <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" class="fanout-cb" value="antigravity" checked> ⚡ Antigravity</label>
               <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" class="fanout-cb" value="workbuddy" checked> 🤖 WorkBuddy</label>
-              <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" class="fanout-cb" value="volcengine"> 🌋 火山引擎</label>
+              <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" class="fanout-cb" value="deepseek"> 🐋 DeepSeek</label>
               <label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="checkbox" class="fanout-cb" value="codex"> 🧠 Codex</label>
               <button class="btn btn-chat" style="padding:4px 10px; font-size:11.5px; margin-left:auto;" onclick="fanoutRealAgentTask()">🔀 一键并行广播</button>
             </div>
@@ -1033,7 +1026,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
       <select id="chatAgentSelect" class="agent-select">
         <option value="auto">🤖 智能路由 (自动选最充裕引擎)</option>
         <option value="antigravity">⚡ Google Antigravity (官方内核)</option>
-        <option value="volcengine">🌋 火山方舟 Coding API</option>
+        <option value="deepseek">🐋 DeepSeek 官方 API</option>
         <option value="codex">🧠 OpenAI Codex</option>
         <option value="workbuddy">🤖 WorkBuddy 腾讯全场景</option>
       </select>
@@ -1172,24 +1165,15 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
     <div class="modal">
       <h3>⚙️ 快速配置凭证</h3>
       <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">火山引擎 API Key / Token (用于方舟 Coding Plan 监控)</label>
-        <input type="password" id="cfgVolcKey" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" placeholder="填入火山方舟 API Key">
+        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">DeepSeek API Key (用于官方余额查询与流式对话)</label>
+        <input type="password" id="cfgDsKey" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" placeholder="填入 sk-... 开头的 DeepSeek API Key">
       </div>
       <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">火山引擎模型标识</label>
-        <input type="text" id="cfgVolcModel" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" value="doubao-seed-evolving" placeholder="例如 ark-code-latest 或 doubao-seed-evolving">
-      </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">火山引擎 AccessKey ID / AK (可选，填入 AK+SK 可拉取真实 5h/7天/月额度)</label>
-        <input type="password" id="cfgVolcAk" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" placeholder="填入火山引擎 IAM AccessKey ID">
-      </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">火山引擎 SecretAccessKey / SK (与 AK 配套使用)</label>
-        <input type="password" id="cfgVolcSk" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" placeholder="填入火山引擎 IAM SecretKey">
-      </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">火山引擎套餐到期日期 (可选，格式 YYYY-MM-DD)</label>
-        <input type="date" id="cfgVolcExpire" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;">
+        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">DeepSeek 默认模型</label>
+        <select id="cfgDsModel" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;">
+          <option value="deepseek-chat">deepseek-chat（通用对话/编程，快且省）</option>
+          <option value="deepseek-reasoner">deepseek-reasoner（深度推理/思考，适合复杂问题）</option>
+        </select>
       </div>
       <div class="form-group" style="margin-bottom:14px;">
         <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">WorkBuddy Bearer Token (可选，用于自动打卡)</label>
@@ -1211,7 +1195,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
         </div>
       </div>
       <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">全局额度熔断告警阈值 (%，覆盖 Antigravity / Codex / 火山引擎)</label>
+        <label style="display:block; font-size:13px; color:var(--text-muted); margin-bottom:6px;">全局额度熔断告警阈值 (%，覆盖 Antigravity / Codex / DeepSeek)</label>
         <input type="number" id="cfgCbThreshold" min="50" max="99" step="1" class="form-control" style="width:100%; background:#0d1117; border:1px solid #30363d; color:var(--text); padding:8px 12px; border-radius:6px; font-size:13px;" value="90">
       </div>
       <div class="form-group" style="margin-bottom:14px;">
@@ -1498,53 +1482,38 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
         histBox.innerHTML = '<div class="history-item"><span>暂无记录</span></div>';
       }
 
-      // ================= 4. 火山引擎 Plan API =================
-      const volc = data.volcengine || {};
-      const volcBadge = document.getElementById('volcBadge');
-      if (volc.healthy) {
-        volcBadge.className = 'badge badge-running';
-        volcBadge.innerHTML = '<span class="dot dot-pulse"></span> 通道畅通';
-      } else if (volc.configured) {
-        volcBadge.className = 'badge badge-warning';
-        volcBadge.innerHTML = '<span class="dot"></span> 异常告警';
+      // ================= 4. DeepSeek 官方 API =================
+      const ds = data.deepseek || {};
+      const dsBadge = document.getElementById('dsBadge');
+      if (ds.healthy) {
+        dsBadge.className = 'badge badge-running';
+        dsBadge.innerHTML = '<span class="dot dot-pulse"></span> 余额充足';
+      } else if (ds.configured) {
+        dsBadge.className = 'badge badge-warning';
+        dsBadge.innerHTML = '<span class="dot"></span> 异常告警';
       } else {
-        volcBadge.className = 'badge badge-stopped';
-        volcBadge.innerHTML = '<span class="dot"></span> 待配置';
+        dsBadge.className = 'badge badge-stopped';
+        dsBadge.innerHTML = '<span class="dot"></span> 待配置';
       }
-      document.getElementById('volcModel').innerText = volc.model_name || '-';
-      document.getElementById('volcLatency').innerText = (volc.latency_ms !== null && volc.latency_ms !== undefined) ? `${volc.latency_ms} ms` : '-';
-      document.getElementById('volcPlanExpire').innerText = volc.plan_expire_human || '未设置';
-      document.getElementById('volcMsg').innerText = volc.message || '-';
-
-      const q5h = volc.five_hour_quota || {};
-      const pct = clampPct(q5h.percent || 0);
-      const volcHeroEl = document.getElementById('volcHeroVal');
-      if (volcHeroEl) volcHeroEl.innerText = `${Math.max(0, Math.round(100 - pct))}%`;
-      document.getElementById('volcPct').innerText = `${q5h.human_used ? q5h.human_used + ' ' : ''}(${pct}%)`;
-      document.getElementById('volcReset').innerText = q5h.reset_countdown_human || '滚动计算中';
-      const bar = document.getElementById('volcBar');
-      bar.style.width = pct + '%';
-      bar.className = 'progress-bar-fill ' + getBarFillClass(pct);
-
-      const wq = volc.weekly_quota || {};
-      const wqPct = clampPct(wq.percent || 0);
-      document.getElementById('volcWkReset').innerText = wq.reset_countdown_human || '周重置';
-      document.getElementById('volcWkHuman').innerText = `${wq.human_used ? wq.human_used + ' ' : ''}(${wqPct}%)`;
-      const wkBar = document.getElementById('volcWkBar');
-      wkBar.style.width = wqPct + '%';
-      wkBar.className = 'progress-bar-fill ' + getBarFillClass(wqPct);
-
-      const mq = volc.monthly_quota || {};
-      const mqPct = clampPct(mq.percent || 0);
-      document.getElementById('volcMoReset').innerText = mq.reset_countdown_human || '月重置';
-      document.getElementById('volcMoHuman').innerText = `${mq.human_used ? mq.human_used + ' ' : ''}(${mqPct}%)`;
-      const moBar = document.getElementById('volcMoBar');
-      moBar.style.width = mqPct + '%';
-      moBar.className = 'progress-bar-fill ' + getBarFillClass(mqPct);
-
-      document.getElementById('volc5hExpire').innerText = q5h.reset_expire_time || '随时可用';
-      document.getElementById('volcWkExpire').innerText = wq.reset_expire_time || '-';
-      document.getElementById('volcMoExpire').innerText = mq.reset_expire_time || '-';
+      const dsSym = ds.currency_symbol || '¥';
+      const dsTotalNum = parseFloat(ds.total_balance || '0') || 0;
+      const dsTopNum = parseFloat(ds.topped_up_balance || '0') || 0;
+      const dsGrantNum = parseFloat(ds.granted_balance || '0') || 0;
+      document.getElementById('dsCurrency').innerText = ds.currency || 'CNY';
+      document.getElementById('dsTotalBalance').innerText = `${dsSym}${ds.total_balance || '0.00'}`;
+      document.getElementById('dsModel').innerText = ds.model_name || 'deepseek-chat';
+      document.getElementById('dsLatency').innerText = (ds.latency_ms !== null && ds.latency_ms !== undefined) ? `${ds.latency_ms} ms` : '-';
+      document.getElementById('dsMsg').innerText = ds.message || '-';
+      document.getElementById('dsToppedUp').innerText = `${dsSym}${ds.topped_up_balance || '0.00'}`;
+      document.getElementById('dsGranted').innerText = `${dsSym}${ds.granted_balance || '0.00'}`;
+      document.getElementById('dsAvailText').innerText = ds.configured ? (ds.is_available ? '✅ 可用' : '⚠️ 余额不足') : '待配置';
+      document.getElementById('dsLastCheck').innerText = ds.last_check_time || '-';
+      const dsBar = document.getElementById('dsBar');
+      const dsGrantedBar = document.getElementById('dsGrantedBar');
+      const dsTopPct = dsTotalNum > 0 ? clampPct((dsTopNum / dsTotalNum) * 100) : 0;
+      const dsGrantPct = dsTotalNum > 0 ? clampPct((dsGrantNum / dsTotalNum) * 100) : 0;
+      if (dsBar) dsBar.style.width = dsTopPct + '%';
+      if (dsGrantedBar) dsGrantedBar.style.width = dsGrantPct + '%';
 
       // 5. 检查是否触发 90% 熔断
       if (data.circuit_breaker && data.circuit_breaker.triggered) {
@@ -1568,7 +1537,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
       trends: { title: '用量趋势分析', sub: '近 7 天每日 Token 消耗柱状图 · 按模型分布排行 · 多智能体配额水位轨迹' },
       mission: { title: 'Mission Control 综合控制面', sub: '多 Agent 任务派发 · 高危操作审批门控 · 实时会话与审计时间线' },
       approvals: { title: '待审批队列', sub: '集中审批所有 Agent 提交的高危命令、代码推送与敏感操作' },
-      tasks: { title: '多 Agent 任务看板', sub: '跨 Antigravity / Codex / WorkBuddy / 火山引擎统一管理任务状态' },
+      tasks: { title: '多 Agent 任务看板', sub: '跨 Antigravity / Codex / WorkBuddy / DeepSeek 统一管理任务状态' },
       sessions: { title: '实时会话与审计时间线', sub: '自动发现本机活跃 Agent 会话 · 完整留痕每次审批与状态流转' }
     };
 
@@ -1982,7 +1951,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
     }
 
     function mcAgentLabel(a) {
-      const m = { antigravity: '⚡ Antigravity', codex: '🧠 Codex', workbuddy: '🤖 WorkBuddy', volcengine: '🌋 火山引擎' };
+      const m = { antigravity: '⚡ Antigravity', codex: '🧠 Codex', workbuddy: '🤖 WorkBuddy', deepseek: '🐋 DeepSeek' };
       return m[a] || ('🤖 ' + escapeHtml(a));
     }
 
@@ -2297,7 +2266,6 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
           <div style="display:flex; gap:14px; font-size:11.5px; margin-bottom:6px; color:var(--text-muted);">
             <span><span style="color:#58a6ff;">●</span> Antigravity 5h</span>
             <span><span style="color:#3fb950;">●</span> Codex 5h</span>
-            <span><span style="color:#d29922;">●</span> 火山引擎 7d</span>
           </div>
           <svg viewBox="0 0 ${LW} ${LH}" style="width:100%; height:auto; display:block;">
             <line x1="${lpL}" y1="${thY.toFixed(1)}" x2="${LW - lpR}" y2="${thY.toFixed(1)}" stroke="rgba(248,81,73,0.35)" stroke-dasharray="4 4"/>
@@ -2305,7 +2273,6 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
             <line x1="${lpL}" y1="${lpT + ch}" x2="${LW - lpR}" y2="${lpT + ch}" style="stroke:var(--card-border);"/>
             <path d="${makePath('ag_5h_pct')}" fill="none" stroke="#4f9cf9" stroke-width="2.2"/>
             <path d="${makePath('cdx_5h_pct')}" fill="none" stroke="#34c759" stroke-width="2.2"/>
-            <path d="${makePath('volc_wk_pct')}" fill="none" stroke="#e5a00d" stroke-width="2.2"/>
             <text x="${lpL}" y="${LH - 6}" style="fill:var(--text-muted);" font-size="10" font-family="ui-monospace,monospace">${firstT}</text>
             <text x="${LW - lpR}" y="${LH - 6}" text-anchor="end" style="fill:var(--text-muted);" font-size="10" font-family="ui-monospace,monospace">${lastT}</text>
           </svg>
@@ -2641,22 +2608,15 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
       fetch('/api/config')
         .then(r => r.json())
         .then(cfg => {
-          const volc = cfg.volcengine || {};
+          const ds = cfg.deepseek || {};
           const wb = cfg.workbuddy || {};
-          const volcKeyEl = document.getElementById('cfgVolcKey');
-          volcKeyEl.value = '';
-          volcKeyEl.placeholder = volc.api_key_configured
-            ? `已配置 (${volc.api_key_masked})，留空保持不变`
-            : '填入火山方舟 API Key';
+          const dsKeyEl = document.getElementById('cfgDsKey');
+          dsKeyEl.value = '';
+          dsKeyEl.placeholder = ds.api_key_configured
+            ? `已配置 (${ds.api_key_masked})，留空保持不变`
+            : '填入 sk-... 开头的 DeepSeek API Key';
 
-          document.getElementById('cfgVolcModel').value = volc.model || 'doubao-seed-evolving';
-          const volcAkEl = document.getElementById('cfgVolcAk');
-          volcAkEl.value = '';
-          volcAkEl.placeholder = volc.ak_configured ? `已配置 (${volc.ak_masked})，留空保持不变` : '填入火山引擎 IAM AccessKey ID';
-          const volcSkEl = document.getElementById('cfgVolcSk');
-          volcSkEl.value = '';
-          volcSkEl.placeholder = volc.sk_configured ? `已配置 (${volc.sk_masked})，留空保持不变` : '填入火山引擎 IAM SecretKey';
-          document.getElementById('cfgVolcExpire').value = volc.plan_expire_date || '';
+          document.getElementById('cfgDsModel').value = ds.model || 'deepseek-chat';
 
           const wbTokenEl = document.getElementById('cfgWbToken');
           wbTokenEl.value = '';
@@ -2683,7 +2643,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
           }
 
           document.getElementById('cfgWbTime').value = wb.checkin_time || '09:00';
-          document.getElementById('cfgDemo').checked = !!(volc.demo_mode || wb.demo_mode);
+          document.getElementById('cfgDemo').checked = !!(ds.demo_mode || wb.demo_mode);
           document.getElementById('configModal').style.display = 'flex';
         })
         .catch(err => showToast('加载配置失败: ' + err.message, '⚠️'));
@@ -2739,11 +2699,8 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
     }
 
     async function saveCredentials() {
-      const vk = document.getElementById('cfgVolcKey').value.trim();
-      const vm = document.getElementById('cfgVolcModel').value.trim();
-      const vak = document.getElementById('cfgVolcAk').value.trim();
-      const vsk = document.getElementById('cfgVolcSk').value.trim();
-      const ve = document.getElementById('cfgVolcExpire').value.trim();
+      const dk = document.getElementById('cfgDsKey').value.trim();
+      const dmModel = document.getElementById('cfgDsModel').value.trim() || 'deepseek-chat';
       const wt = document.getElementById('cfgWbToken').value.trim();
       const wc = document.getElementById('cfgWbCookie').value.trim();
       const wua = document.getElementById('cfgWbUa').value.trim();
@@ -2757,13 +2714,11 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
       }
 
       const payload = {
-        volcengine: { model: vm || 'doubao-seed-evolving', plan_expire_date: ve, demo_mode: dm },
+        deepseek: { model: dmModel, demo_mode: dm },
         workbuddy: { checkin_time: wtm, demo_mode: dm },
         circuit_breaker: { threshold: Number.isFinite(cbTh) ? Math.min(99, Math.max(50, cbTh)) : 90 }
       };
-      if (vk) payload.volcengine.api_key = vk;
-      if (vak) payload.volcengine.ak = vak;
-      if (vsk) payload.volcengine.sk = vsk;
+      if (dk) payload.deepseek.api_key = dk;
       if (wt) payload.workbuddy.token = wt;
       if (wc) {
         payload.workbuddy.cookie = wc;
@@ -2937,7 +2892,7 @@ curl -X POST http://127.0.0.1:5999/api/mc/approvals \
       { group: '视图导航', title: '切换到：用量趋势分析', sub: '近 7 天 Token 消耗柱状图与水位轨迹', keywords: 'trends chart 趋势 统计 图表 token', run: () => switchView('trends') },
       { group: '视图导航', title: '切换到：实时会话与审计', sub: '本机活跃会话自动发现与操作留痕', keywords: 'sessions audit 会话 审计 日志', run: () => switchView('sessions') },
       { group: '快捷动作', title: '立即执行 WorkBuddy 每日签到', sub: '手动触发打卡领取每日 +100 积分', keywords: 'checkin workbuddy 签到 打卡 积分', run: () => triggerCheckin() },
-      { group: '快捷动作', title: '打开智能体流式对话台 (⌘J)', sub: '与 Antigravity / Codex / 火山 / WorkBuddy 实时对话', keywords: 'chat drawer 对话 聊天 提问', run: () => openChatDrawer() },
+      { group: '快捷动作', title: '打开智能体流式对话台 (⌘J)', sub: '与 Antigravity / Codex / DeepSeek / WorkBuddy 实时对话', keywords: 'chat drawer 对话 聊天 提问', run: () => openChatDrawer() },
       { group: '快捷动作', title: '生成今日四大智能体综合体检报告', sub: '在对话台一键流式输出全景配额日报', keywords: 'report 日报 体检 汇总 报告', run: () => sendQuickPrompt('生成今日四大智能体用量综合体检报告') },
       { group: '快捷动作', title: '刷新全站配额与状态', sub: '立即重新拉取最新配额快照', keywords: 'refresh reload 刷新 同步', run: () => fetchStatus(true) },
       { group: '快捷动作', title: '打开凭据与系统设置', sub: '配置 API Key、WorkBuddy 扫码续期与熔断阈值', keywords: 'settings config 设置 凭据 扫码 阈值', run: () => openConfigModal() },

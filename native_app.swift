@@ -11,8 +11,8 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
     private let cdxBar = NSProgressIndicator()
     private let wbValLabel = NSTextField(labelWithString: "读取中...")
     private let wbCheckinBtn = NSButton(title: "签到", target: nil, action: nil)
-    private let volcValLabel = NSTextField(labelWithString: "读取中...")
-    private let volcBar = NSProgressIndicator()
+    private let dsValLabel = NSTextField(labelWithString: "读取中...")
+    private let dsBar = NSProgressIndicator()
     private let pendingBanner = NSTextField(labelWithString: "")
     private let quickInput = NSTextField()
     private let dispatchFeedback = NSTextField(labelWithString: "")
@@ -65,7 +65,7 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         stack.addArrangedSubview(makeBarCard(title: "Google Antigravity", detailLabel: agValLabel, bar: agBar))
         stack.addArrangedSubview(makeBarCard(title: "OpenAI Codex", detailLabel: cdxValLabel, bar: cdxBar))
         stack.addArrangedSubview(makeWorkBuddyCard())
-        stack.addArrangedSubview(makeBarCard(title: "火山引擎 Agent Plan", detailLabel: volcValLabel, bar: volcBar))
+        stack.addArrangedSubview(makeBarCard(title: "DeepSeek 官方 API", detailLabel: dsValLabel, bar: dsBar))
 
         // 3. Quick Task Dispatch Input
         let dispatchBox = NSBox()
@@ -197,7 +197,7 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         return box
     }
 
-    func updateMetrics(agRem5: Double, agRemW: Double, cdxRem5: Double, cdxRemW: Double, cdxAvail: Int, wbPts: Double, wbDays: Int, wbChecked: Bool, volcRem5: Double, volcRemW: Double, pending: Int) {
+    func updateMetrics(agRem5: Double, agRemW: Double, cdxRem5: Double, cdxRemW: Double, cdxAvail: Int, wbPts: Double, wbDays: Int, wbChecked: Bool, dsBalance: String, dsCurrency: String, dsAvail: Bool, dsConfigured: Bool, pending: Int) {
         let _ = self.view // Ensure loaded
         agValLabel.stringValue = String(format: "5h剩 %.0f%% · 周剩 %.0f%%", agRem5, agRemW)
         agBar.doubleValue = max(0, min(100, 100 - agRem5))
@@ -209,8 +209,18 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         wbCheckinBtn.title = wbChecked ? "已签到" : "签到"
         wbCheckinBtn.isEnabled = !wbChecked
 
-        volcValLabel.stringValue = String(format: "5h剩 %.0f%% · 7d剩 %.0f%%", volcRem5, volcRemW)
-        volcBar.doubleValue = max(0, min(100, 100 - volcRem5))
+        if !dsConfigured {
+            dsValLabel.stringValue = "待配置 API Key"
+            dsBar.doubleValue = 0
+        } else if dsAvail {
+            let sym = dsCurrency.uppercased() == "USD" ? "$" : "¥"
+            dsValLabel.stringValue = "余额 \(sym)\(dsBalance) · 可用"
+            dsBar.doubleValue = 100
+        } else {
+            let sym = dsCurrency.uppercased() == "USD" ? "$" : "¥"
+            dsValLabel.stringValue = "余额 \(sym)\(dsBalance) · 异常/不足"
+            dsBar.doubleValue = 10
+        }
 
         if pending > 0 {
             pendingBanner.stringValue = "⚠️ 有 \(pending) 条高危操作待审批，点击右上打开处理"
@@ -387,11 +397,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             let wbDays = (wb["consecutive_days"] as? Int) ?? 0
             let wbChecked = (wb["today_checked_in"] as? Bool) ?? false
 
-            let volc = root["volcengine"] as? [String: Any] ?? [:]
-            let volc5 = (volc["five_hour_quota"] as? [String: Any])?["percent"] as? Double ?? 0
-            let volcW = (volc["weekly_quota"] as? [String: Any])?["percent"] as? Double ?? 0
-            let volcRem5 = max(0, 100 - volc5)
-            let volcRemW = max(0, 100 - volcW)
+            let ds = root["deepseek"] as? [String: Any] ?? [:]
+            let dsBalance = (ds["total_balance"] as? String) ?? "0.00"
+            let dsCurrency = (ds["currency"] as? String) ?? "CNY"
+            let dsAvail = (ds["is_available"] as? Bool) ?? false
+            let dsConfigured = (ds["configured"] as? Bool) ?? false
 
             let mc = root["mission_control"] as? [String: Any] ?? [:]
             let mcSum = mc["summary"] as? [String: Any] ?? [:]
@@ -409,7 +419,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
                     agRem5: agRem5, agRemW: agRemW,
                     cdxRem5: cdxRem5, cdxRemW: cdxRemW, cdxAvail: cdxAvail,
                     wbPts: wbPts, wbDays: wbDays, wbChecked: wbChecked,
-                    volcRem5: volcRem5, volcRemW: volcRemW,
+                    dsBalance: dsBalance, dsCurrency: dsCurrency, dsAvail: dsAvail, dsConfigured: dsConfigured,
                     pending: pending
                 )
             }

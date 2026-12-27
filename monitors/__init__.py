@@ -1,6 +1,6 @@
 """
 Agent Cockpit Monitors Package
-Contains monitoring adapters for Antigravity, Codex, Volcengine, and WorkBuddy,
+Contains monitoring adapters for Antigravity, Codex, DeepSeek, and WorkBuddy,
 plus a shared short-TTL process table cache to avoid redundant `ps` subprocesses.
 """
 
