@@ -6,18 +6,20 @@
   "circuit_breaker": {
     "threshold": 90.0
   },
-  "deepseek": {
-    "enabled": true,
-    "demo_mode": false,
-    "base_url": "https://api.deepseek.com",
-    "api_key": "",
-    "model": "deepseek-chat",
-    "check_interval_seconds": 300
-  },
   "workbuddy": {
     "enabled": true,
     "demo_mode": false,
     "checkin_url": "https://www.workbuddy.cn/billing/meter/daily-checkin",
+    "token": "",
+    "cookie": "",
+    "refresh_token": "",
+    "auto_checkin_enabled": true,
+    "checkin_time": "09:00"
+  },
+  "workbuddy_intl": {
+    "enabled": true,
+    "demo_mode": false,
+    "checkin_url": "https://www.workbuddy.ai/v2/billing/meter/daily-checkin",
     "token": "",
     "cookie": "",
     "refresh_token": "",

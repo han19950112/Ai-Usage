@@ -3,7 +3,7 @@
 """
 Agent Cockpit - Unified Multi-Agent Execution & Dispatch Engine
 Inspired by coder/agentapi & BloopAI/vibe-kanban:
-- Dispatches real prompts/tasks to Antigravity (agy CLI), DeepSeek (official streaming API),
+- Dispatches real prompts/tasks to Antigravity (agy CLI), Codex CLI, and WorkBuddy CLI,
   OpenAI Codex CLI, and WorkBuddy (codebuddy CLI).
 - Tracks running subprocesses, streams live logs, supports cancellation, and syncs
   task lifecycle directly with Mission Control (SQLite WAL).
@@ -77,11 +77,8 @@ def get_available_engines(config=None):
         ["codebuddy", "workbuddy"],
         ["/Applications/WorkBuddy.app/Contents/Resources/app.asar.unpacked/cli/bin/codebuddy"],
     )
-    ds_cfg = config.get("deepseek") or {}
-    ds_ready = bool(str(ds_cfg.get("api_key") or "").strip())
     return {
         "antigravity": {"ready": bool(agy_bin), "binary": agy_bin, "mode": "agy CLI (-p)"},
-        "deepseek": {"ready": ds_ready, "model": ds_cfg.get("model", "deepseek-chat"), "mode": "DeepSeek Official Stream API"},
         "codex": {"ready": bool(codex_bin), "binary": codex_bin, "mode": "codex exec CLI"},
         "workbuddy": {"ready": bool(wb_bin), "binary": wb_bin, "mode": "codebuddy CLI"},
     }
@@ -98,12 +95,7 @@ def resolve_target_agent(preferred_agent, latest_status=None, config=None, thres
 
     ag_q = (latest_status.get("antigravity") or {}).get("quota") or {}
     cdx = latest_status.get("codex") or {}
-    ds = latest_status.get("deepseek") or {}
     wb = latest_status.get("workbuddy") or {}
-
-    ds_usage = 0.0
-    if ds.get("configured") and not ds.get("is_available", True):
-        ds_usage = 100.0
 
     usage_map = {
         "antigravity": max(
@@ -114,7 +106,6 @@ def resolve_target_agent(preferred_agent, latest_status=None, config=None, thres
             float((cdx.get("five_hour_usage") or {}).get("percent") or 0.0),
             float((cdx.get("weekly_usage") or {}).get("percent") or 0.0),
         ),
-        "deepseek": ds_usage,
         "workbuddy": float(wb.get("used_percent") or 0.0),
     }
 
@@ -229,54 +220,6 @@ def cancel_run(run_id, on_update=None):
     return True
 
 
-def _stream_deepseek_chat(prompt, ds_cfg, on_chunk, cancel_event=None):
-    api_key = str(ds_cfg.get("api_key") or "").strip()
-    if not api_key:
-        raise RuntimeError("未配置 DeepSeek API Key，请在「⚙️ 凭据与设置」中填写")
-    base_url = str(ds_cfg.get("base_url") or "https://api.deepseek.com").rstrip("/")
-    model = str(ds_cfg.get("model") or "deepseek-chat").strip() or "deepseek-chat"
-
-    url = f"{base_url}/chat/completions"
-    payload = json.dumps({
-        "model": model,
-        "messages": [
-            {"role": "system", "content": "你是 Agent Cockpit 调度的专业 AI 工程助手，请简洁、准确地完成任务并输出中文结果。"},
-            {"role": "user", "content": prompt},
-        ],
-        "stream": True,
-    }).encode("utf-8")
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-        "Accept": "text/event-stream",
-    }
-    ctx = ssl.create_default_context()
-    if ds_cfg.get("insecure_ssl", False):
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-
-    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-    with urllib.request.urlopen(req, context=ctx, timeout=90) as resp:
-        for raw_line in resp:
-            if cancel_event and cancel_event.is_set():
-                break
-            line = raw_line.decode("utf-8", errors="replace").strip()
-            if not line.startswith("data:"):
-                continue
-            data_str = line[5:].strip()
-            if data_str == "[DONE]":
-                break
-            try:
-                obj = json.loads(data_str)
-                choices = obj.get("choices") or []
-                if choices:
-                    delta = (choices[0].get("delta") or {}).get("content")
-                    if delta:
-                        on_chunk(delta)
-            except Exception:
-                pass
-
-
 def _build_cli_command(agent, prompt):
     engines = get_available_engines()
     if agent == "antigravity":
@@ -308,10 +251,6 @@ def stream_direct_chat(agent, message, config, on_chunk, latest_status=None, thr
     )
     if reroute_note:
         on_chunk(f"> {reroute_note}\n\n")
-    if agent == "deepseek":
-        _stream_deepseek_chat(message, (config or {}).get("deepseek") or {}, on_chunk)
-        return
-
     cmd = _build_cli_command(agent, message)
     env = dict(os.environ)
     env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
@@ -410,59 +349,46 @@ def dispatch_task(agent, prompt, title=None, cwd=None, priority="normal", config
         final_status = "done"
         err_msg = ""
         try:
-            if agent == "deepseek":
-                cancel_ev = threading.Event()
-                with _RUNS_LOCK:
-                    _PROCS[run_id] = cancel_ev
-                _stream_deepseek_chat(
-                    prompt,
-                    (config or {}).get("deepseek") or {},
-                    lambda ch: (_append_output(run_id, ch), on_update() if on_update else None),
-                    cancel_event=cancel_ev,
-                )
-                if cancel_ev.is_set():
-                    final_status = "cancelled"
-            else:
-                cmd = _build_cli_command(agent, prompt)
-                env = dict(os.environ)
-                env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
-                proc = subprocess.Popen(
-                    cmd,
-                    cwd=work_dir,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    bufsize=1,
-                    env=env,
-                )
-                with _RUNS_LOCK:
-                    _PROCS[run_id] = proc
-                    if run_id in _RUNS:
-                        _RUNS[run_id]["pid"] = proc.pid
-                if on_update:
-                    on_update()
+            cmd = _build_cli_command(agent, prompt)
+            env = dict(os.environ)
+            env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+            proc = subprocess.Popen(
+                cmd,
+                cwd=work_dir,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+            with _RUNS_LOCK:
+                _PROCS[run_id] = proc
+                if run_id in _RUNS:
+                    _RUNS[run_id]["pid"] = proc.pid
+            if on_update:
+                on_update()
 
-                last_emit = 0.0
-                last_persist = 0.0
-                if proc.stdout:
-                    for line in proc.stdout:
-                        _append_output(run_id, line)
-                        now_t = time.time()
-                        if on_update and (now_t - last_emit) >= 0.4:
-                            last_emit = now_t
-                            on_update()
-                        if (now_t - last_persist) >= 2.0:
-                            last_persist = now_t
-                            _persist_run_snapshot(run_id)
-                exit_code = proc.wait(timeout=300)
-                with _RUNS_LOCK:
-                    cur_st = _RUNS.get(run_id, {}).get("status")
-                if cur_st == "cancelled":
-                    final_status = "cancelled"
-                elif exit_code != 0:
-                    final_status = "failed"
-                    err_msg = f"进程退出码 {exit_code}"
+            last_emit = 0.0
+            last_persist = 0.0
+            if proc.stdout:
+                for line in proc.stdout:
+                    _append_output(run_id, line)
+                    now_t = time.time()
+                    if on_update and (now_t - last_emit) >= 0.4:
+                        last_emit = now_t
+                        on_update()
+                    if (now_t - last_persist) >= 2.0:
+                        last_persist = now_t
+                        _persist_run_snapshot(run_id)
+            exit_code = proc.wait(timeout=300)
+            with _RUNS_LOCK:
+                cur_st = _RUNS.get(run_id, {}).get("status")
+            if cur_st == "cancelled":
+                final_status = "cancelled"
+            elif exit_code != 0:
+                final_status = "failed"
+                err_msg = f"进程退出码 {exit_code}"
         except Exception as e:
             final_status = "failed"
             err_msg = str(e)

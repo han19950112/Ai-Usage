@@ -28,7 +28,6 @@ sys.path.insert(0, BASE_DIR)
 
 from monitors.antigravity import get_antigravity_status, force_refresh_agy_cli
 from monitors.codex import get_codex_status, consume_codex_reset_credit
-from monitors.deepseek import get_deepseek_status
 from monitors.workbuddy import (
     get_workbuddy_status,
     get_workbuddy_intl_status,
@@ -61,7 +60,6 @@ def load_config():
     # Return default (bind 127.0.0.1 by default for local RCE/CSRF safety)
     return {
         "server": {"host": "127.0.0.1", "port": 5999},
-        "deepseek": {"enabled": True, "demo_mode": False, "base_url": "https://api.deepseek.com", "model": "deepseek-chat", "check_interval_seconds": 300},
         "workbuddy": {"enabled": True, "demo_mode": False, "auto_checkin_enabled": True, "checkin_time": "09:00"},
         "workbuddy_intl": {"enabled": True, "demo_mode": False, "auto_checkin_enabled": True, "checkin_time": "09:00"},
         "circuit_breaker": {"threshold": 90.0},
@@ -187,7 +185,6 @@ LATEST_STATUS = {
     "circuit_breaker": dict(CIRCUIT_BREAKER),
     "antigravity": {},
     "codex": {},
-    "deepseek": {},
     "workbuddy": {},
     "workbuddy_intl": {},
     "mission_control": {}
@@ -195,7 +192,7 @@ LATEST_STATUS = {
 
 STATUS_LOCK = threading.Lock()
 
-def _status_fingerprint(ag, cdx, wb, ds, cb):
+def _status_fingerprint(ag, cdx, wb, wbi, cb):
     """Build a lightweight comparable tuple to detect meaningful state changes."""
     return (
         ag.get("running"),
@@ -213,10 +210,10 @@ def _status_fingerprint(ag, cdx, wb, ds, cb):
         wb.get("today_checked_in"),
         wb.get("total_points"),
         wb.get("last_checkin_time"),
-        ds.get("healthy"),
-        ds.get("configured"),
-        ds.get("total_balance"),
-        ds.get("is_available"),
+        wbi.get("running"),
+        wbi.get("today_checked_in"),
+        wbi.get("total_points"),
+        wbi.get("last_checkin_time"),
         cb.get("triggered"),
         cb.get("paused"),
     )
@@ -227,7 +224,6 @@ def update_all_status(notify=True):
     
     ag = get_antigravity_status()
     cdx = get_codex_status()
-    ds = get_deepseek_status(cfg.get("deepseek", {}))
     wb = get_workbuddy_status(cfg.get("workbuddy", {}))
     wb_intl = get_workbuddy_intl_status(cfg.get("workbuddy_intl", {}))
 
@@ -235,7 +231,6 @@ def update_all_status(notify=True):
         LATEST_STATUS["server_time"] = time.strftime("%Y-%m-%d %H:%M:%S")
         LATEST_STATUS["antigravity"] = ag
         LATEST_STATUS["codex"] = cdx
-        LATEST_STATUS["deepseek"] = ds
         LATEST_STATUS["workbuddy"] = wb
         LATEST_STATUS["workbuddy_intl"] = wb_intl
         LATEST_STATUS["circuit_breaker"] = dict(CIRCUIT_BREAKER)
@@ -268,7 +263,6 @@ def background_scheduler():
         print(f"[WorkBuddy Intl] 启动自检签到: {res_i.get('message')}")
         update_all_status(notify=True)
 
-    last_ds_check = time.time()
     last_fast_check = time.time()
     last_tick_emit = time.time()
     last_heartbeat = time.time()
@@ -335,17 +329,14 @@ def background_scheduler():
                         last_wb_expired_notified_day = today_str
                         send_macos_notification("🔑 WorkBuddy 登录态已过期", "请点击设置中的「官方扫码登录」或更新 Cookie")
                 
-                # --- 全智能体可配置熔断阈值检测 (Antigravity + Codex + DeepSeek) ---
+                # --- 全智能体可配置熔断阈值检测 (Antigravity + Codex) ---
                 cfg_threshold = float(cfg.get("circuit_breaker", {}).get("threshold", 90.0) or 90.0)
                 cfg_threshold = max(50.0, min(99.5, cfg_threshold))
-                with STATUS_LOCK:
-                    ds_curr = LATEST_STATUS.get("deepseek", {})
                 quota_checks = [
                     ("Google Antigravity (5小时)", float(ag.get("quota", {}).get("five_hour_usage", {}).get("percent") or 0.0)),
                     ("Google Antigravity (7天周)", float(ag.get("quota", {}).get("weekly_usage", {}).get("percent") or 0.0)),
                     ("OpenAI Codex (5小时)", float(cdx.get("five_hour_usage", {}).get("percent") or 0.0)),
                     ("OpenAI Codex (7天周)", float(cdx.get("weekly_usage", {}).get("percent") or 0.0)),
-                    ("DeepSeek 官方 API (余额状态)", 100.0 if (ds_curr.get("configured") and not ds_curr.get("is_available", True)) else 0.0),
                 ]
                 top_agent, top_pct = max(quota_checks, key=lambda x: x[1])
                 trigger_payload = None
@@ -366,7 +357,7 @@ def background_scheduler():
                             CIRCUIT_BREAKER["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S")
                             trigger_payload = dict(CIRCUIT_BREAKER)
 
-                    curr_fp = _status_fingerprint(ag, cdx, wb, ds_curr, CIRCUIT_BREAKER)
+                    curr_fp = _status_fingerprint(ag, cdx, wb, wb_intl, CIRCUIT_BREAKER)
                     changed = (curr_fp != last_fp)
                     last_fp = curr_fp
 
@@ -397,12 +388,6 @@ def background_scheduler():
             if now_ts - last_heartbeat >= 15.0:
                 last_heartbeat = now_ts
                 EVENT_HUB.broadcast_raw(b": ping\n\n")
-
-            # 5. DeepSeek 官方 API 余额远端同步
-            ds_interval = max(30, int(cfg.get("deepseek", {}).get("check_interval_seconds", 300)))
-            if not is_paused and (now_ts - last_ds_check >= ds_interval):
-                update_all_status(notify=True)
-                last_ds_check = now_ts
 
         except Exception as e:
             print(f"[Scheduler Error] {e}")
@@ -587,12 +572,6 @@ class CockpitHandler(BaseHTTPRequestHandler):
         if path == "/api/config":
             cfg = load_config()
             safe_cfg = json.loads(json.dumps(cfg))
-            ds_cfg = safe_cfg.setdefault("deepseek", {})
-            ds_cfg["base_url"] = ds_cfg.get("base_url") or "https://api.deepseek.com"
-            ds_cfg["model"] = ds_cfg.get("model") or "deepseek-chat"
-            raw_ds_key = ds_cfg.pop("api_key", "")
-            ds_cfg["api_key_configured"] = bool(raw_ds_key and str(raw_ds_key).strip())
-            ds_cfg["api_key_masked"] = _mask_secret(raw_ds_key)
             wb_cfg = safe_cfg.setdefault("workbuddy", {})
             wb_cfg["checkin_url"] = wb_cfg.get("checkin_url") or "https://www.workbuddy.cn/billing/meter/daily-checkin"
             for secret_key in ("token", "cookie", "refresh_token"):
@@ -688,8 +667,6 @@ class CockpitHandler(BaseHTTPRequestHandler):
         # 2. 更新配置
         if path == "/api/config/update":
             cfg = load_config()
-            if isinstance(req_json.get("deepseek"), dict):
-                cfg.setdefault("deepseek", {}).update(req_json["deepseek"])
             if isinstance(req_json.get("workbuddy"), dict):
                 wb_update = dict(req_json["workbuddy"])
                 if "checkin_time" in wb_update and not _is_valid_hhmm(wb_update["checkin_time"]):
@@ -1068,15 +1045,15 @@ class CockpitHandler(BaseHTTPRequestHandler):
                     ag_s = get_antigravity_status()
                     cdx_s = get_codex_status()
                     wb_s = get_workbuddy_status(cfg.get("workbuddy", {}))
-                    ds_s = get_deepseek_status(cfg.get("deepseek", {}))
+                    wbi_s = get_workbuddy_intl_status(cfg.get("workbuddy_intl", {}))
                     send_stream_event("TOOL_CALL_END", {"tool": "generate_agent_cockpit_report", "result": "四大智能体状态数据全量汇总完成"})
                     
                     ag_pct = ag_s.get("quota", {}).get("five_hour_usage", {}).get("percent", 0)
                     cdx_rem = cdx_s.get("five_hour_usage", {}).get("remaining_events", 2500)
                     wb_pts = wb_s.get("total_points", 0)
                     wb_checked = "✅ 已打卡" if wb_s.get("today_checked_in") else "⏳ 未打卡"
-                    ds_lat = f"{ds_s.get('latency_ms')}ms" if (ds_s.get("healthy") and ds_s.get("latency_ms") is not None) else "待连接"
-                    ds_sym = ds_s.get("currency_symbol", "¥")
+                    wbi_pts = wbi_s.get("total_points", 0)
+                    wbi_checked = "✅ 已打卡" if wbi_s.get("today_checked_in") else ("⏳ 未打卡" if wbi_s.get("configured") else "⚪ 待登录")
                     dual_list = ag_s.get("quota", {}).get("dual_models") or []
                     gemini_status = dual_list[0].get("status", "充裕") if len(dual_list) > 0 else "充裕"
                     claude_status = dual_list[1].get("status", "就绪") if len(dual_list) > 1 else "就绪"
@@ -1101,13 +1078,11 @@ class CockpitHandler(BaseHTTPRequestHandler):
                         f"   - 运行状态：{'✅ 执行中' if cdx_s.get('running') else '🟢 就绪 (已安装)'} · 订阅：{cdx_s.get('plan_type', '未知')} ({cdx_s.get('data_source', '')})\n",
                         f"   - 5小时额度：{cdx_s.get('five_hour_usage', {}).get('human_used', '0%')} · 7天周额度：{cdx_s.get('weekly_usage', {}).get('human_used', '0%')}\n",
                         f"   - 重置到期节点：{cdx_s.get('five_hour_usage', {}).get('reset_expire_time', '随时可用')}\n\n",
-                        f"3. **🤖 WorkBuddy 腾讯全场景**\n",
+                        f"3. **🤖 WorkBuddy 国内版**\n",
                         f"   - 今日签到：**{wb_checked}** · 账户积分余额：**{wb_pts:,}** 积分 (连续 {wb_s.get('consecutive_days', 0)} 天)\n",
                         f"   - 自动防断签：每日 {wb_s.get('checkin_time', '09:00')} 守护线程已激活\n\n",
-                        f"4. **🐋 DeepSeek 官方 API**\n",
-                        f"   - 接口状态：{'🟢 余额充足' if ds_s.get('healthy') else '⚪ 待配置 Key'} (延迟: {ds_lat})\n",
-                        f"   - 账户总余额：**{ds_sym}{ds_s.get('total_balance', '0.00')}** ({ds_s.get('currency', 'CNY')})\n",
-                        f"   - 充值 / 赠送余额：{ds_sym}{ds_s.get('topped_up_balance', '0.00')} / {ds_sym}{ds_s.get('granted_balance', '0.00')}\n\n",
+                        f"4. **🌐 WorkBuddy 国际版 (AI)**\n",
+                        f"   - 今日签到：**{wbi_checked}** · 账户积分余额：**{wbi_pts:,}** 积分 (连续 {wbi_s.get('consecutive_days', 0)} 天)\n\n",
                         f"🛡️ **安全熔断评估**：{cb_summary}"
                     ]
                 elif any(k in msg_low for k in ["配额", "额度", "用量", "剩余", "操作数", "延迟", "连通", "测速"]) and ("codex" in msg_low or (agent_id == "codex" and not any(k in msg_low for k in ["写", "代码", "解释", "分析", "修复", "翻译", "脚本"]))):
@@ -1123,22 +1098,6 @@ class CockpitHandler(BaseHTTPRequestHandler):
                         f"- ⏱️ **5小时窗口配额**：{c5h.get('human_used', '0%')} (重置: {c5h.get('reset_countdown_human')} · {c5h.get('reset_expire_time')})\n",
                         f"- 📅 **7天周总配额**：{cwk.get('human_used', '0%')} (重置: {cwk.get('reset_countdown_human')} · {cwk.get('reset_expire_time')})\n",
                         f"- 📊 **本地日志总数**：{cdx_s.get('total_log_events', 0):,} 条 ({cdx_s.get('data_source', '')})"
-                    ]
-                elif any(k in msg_low for k in ["配额", "额度", "用量", "剩余", "延迟", "连通", "测速", "余额"]) and (any(k in msg_low for k in ["deepseek", "深度求索", "余额"]) or agent_id == "deepseek"):
-                    send_stream_event("TOOL_CALL_START", {"tool": "query_deepseek_balance", "args": {}})
-                    time.sleep(0.2)
-                    ds_s = get_deepseek_status(load_config().get("deepseek", {}))
-                    ds_sym = ds_s.get("currency_symbol", "¥")
-                    lat_text = f"延迟 {ds_s.get('latency_ms')}ms" if ds_s.get("latency_ms") is not None else ds_s.get("message", "未连接")
-                    send_stream_event("TOOL_CALL_END", {"tool": "query_deepseek_balance", "result": f"余额 {ds_sym}{ds_s.get('total_balance', '0.00')} · {lat_text}"})
-                    ds_lat_display = f"{ds_s.get('latency_ms')} ms" if ds_s.get("latency_ms") is not None else "-"
-                    answer_parts = [
-                        "已完成 **DeepSeek 官方 API** 余额与通道探测：\n\n",
-                        f"- 📡 **账户状态**：{'🟢 余额充足' if ds_s.get('is_available') else ('⚠️ 余额不足或异常' if ds_s.get('configured') else '⚪ 待配置 API Key')} ({ds_s.get('message', '')})\n",
-                        f"- 💰 **账户总余额**：**{ds_sym}{ds_s.get('total_balance', '0.00')}** ({ds_s.get('currency', 'CNY')})\n",
-                        f"- 💳 **充值余额**：{ds_sym}{ds_s.get('topped_up_balance', '0.00')} · **赠送余额**：{ds_sym}{ds_s.get('granted_balance', '0.00')}\n",
-                        f"- ⚡ **网络往返延迟**：{ds_lat_display}\n",
-                        f"- 🤖 **绑定预设模型**：`{ds_s.get('model_name', 'deepseek-chat')}`"
                     ]
                 elif ("配额" in message or "额度" in message or "用量" in message) and ("antigravity" in msg_low or "官方" in message):
                     send_stream_event("TOOL_CALL_START", {"tool": "query_official_quota", "args": {"target": agent_id}})

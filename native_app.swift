@@ -65,7 +65,7 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         stack.addArrangedSubview(makeBarCard(title: "Google Antigravity", detailLabel: agValLabel, bar: agBar))
         stack.addArrangedSubview(makeBarCard(title: "OpenAI Codex", detailLabel: cdxValLabel, bar: cdxBar))
         stack.addArrangedSubview(makeWorkBuddyCard())
-        stack.addArrangedSubview(makeBarCard(title: "DeepSeek 官方 API", detailLabel: dsValLabel, bar: dsBar))
+        stack.addArrangedSubview(makeBarCard(title: "WorkBuddy 国际版 (AI)", detailLabel: dsValLabel, bar: dsBar))
 
         // 3. Quick Task Dispatch Input
         let dispatchBox = NSBox()
@@ -197,7 +197,7 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         return box
     }
 
-    func updateMetrics(agRem5: Double, agRemW: Double, cdxRem5: Double, cdxRemW: Double, cdxAvail: Int, wbPts: Double, wbDays: Int, wbChecked: Bool, dsBalance: String, dsCurrency: String, dsAvail: Bool, dsConfigured: Bool, pending: Int) {
+    func updateMetrics(agRem5: Double, agRemW: Double, cdxRem5: Double, cdxRemW: Double, cdxAvail: Int, wbPts: Double, wbDays: Int, wbChecked: Bool, wbiPts: Double, wbiDays: Int, wbiChecked: Bool, wbiConfigured: Bool, pending: Int) {
         let _ = self.view // Ensure loaded
         agValLabel.stringValue = String(format: "5h剩 %.0f%% · 周剩 %.0f%%", agRem5, agRemW)
         agBar.doubleValue = max(0, min(100, 100 - agRem5))
@@ -209,17 +209,12 @@ class CockpitPopoverViewController: NSViewController, NSTextFieldDelegate {
         wbCheckinBtn.title = wbChecked ? "已签到" : "签到"
         wbCheckinBtn.isEnabled = !wbChecked
 
-        if !dsConfigured {
-            dsValLabel.stringValue = "待配置 API Key"
+        if !wbiConfigured {
+            dsValLabel.stringValue = "待配置登录"
             dsBar.doubleValue = 0
-        } else if dsAvail {
-            let sym = dsCurrency.uppercased() == "USD" ? "$" : "¥"
-            dsValLabel.stringValue = "余额 \(sym)\(dsBalance) · 可用"
-            dsBar.doubleValue = 100
         } else {
-            let sym = dsCurrency.uppercased() == "USD" ? "$" : "¥"
-            dsValLabel.stringValue = "余额 \(sym)\(dsBalance) · 异常/不足"
-            dsBar.doubleValue = 10
+            dsValLabel.stringValue = String(format: "%.0f 积分 · 连签 %d 天 · %@", wbiPts, wbiDays, wbiChecked ? "已签到" : "未签到")
+            dsBar.doubleValue = wbiChecked ? 100 : 20
         }
 
         if pending > 0 {
@@ -397,11 +392,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             let wbDays = (wb["consecutive_days"] as? Int) ?? 0
             let wbChecked = (wb["today_checked_in"] as? Bool) ?? false
 
-            let ds = root["deepseek"] as? [String: Any] ?? [:]
-            let dsBalance = (ds["total_balance"] as? String) ?? "0.00"
-            let dsCurrency = (ds["currency"] as? String) ?? "CNY"
-            let dsAvail = (ds["is_available"] as? Bool) ?? false
-            let dsConfigured = (ds["configured"] as? Bool) ?? false
+            let wbi = root["workbuddy_intl"] as? [String: Any] ?? [:]
+            let wbiPts = (wbi["total_points"] as? Double) ?? 0
+            let wbiDays = (wbi["consecutive_days"] as? Int) ?? 0
+            let wbiChecked = (wbi["today_checked_in"] as? Bool) ?? false
+            let wbiConfigured = (wbi["configured"] as? Bool) ?? false
 
             let mc = root["mission_control"] as? [String: Any] ?? [:]
             let mcSum = mc["summary"] as? [String: Any] ?? [:]
@@ -419,7 +414,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
                     agRem5: agRem5, agRemW: agRemW,
                     cdxRem5: cdxRem5, cdxRemW: cdxRemW, cdxAvail: cdxAvail,
                     wbPts: wbPts, wbDays: wbDays, wbChecked: wbChecked,
-                    dsBalance: dsBalance, dsCurrency: dsCurrency, dsAvail: dsAvail, dsConfigured: dsConfigured,
+                    wbiPts: wbiPts, wbiDays: wbiDays, wbiChecked: wbiChecked, wbiConfigured: wbiConfigured,
                     pending: pending
                 )
             }

@@ -395,33 +395,19 @@ def record_usage_snapshot(status_dict, min_interval_sec=600):
     cdx_5h = float((cdx.get("five_hour_usage") or {}).get("percent") or 0)
     cdx_wk = float((cdx.get("weekly_usage") or {}).get("percent") or 0)
 
-    ds = status_dict.get("deepseek") or {}
-    ds_bal = 0.0
-    try:
-        ds_bal = float(ds.get("total_balance") or 0)
-    except Exception:
-        ds_bal = 0.0
-
-    wb = status_dict.get("workbuddy") or {}
-    wb_pts = float(wb.get("total_points") or 0)
-
     with _DB_LOCK:
         conn = _connect()
         try:
-            # Ensure ds_balance column exists for existing DBs
-            cols = {r["name"] for r in conn.execute("PRAGMA table_info(usage_snapshots)").fetchall()}
-            if "ds_balance" not in cols:
-                conn.execute("ALTER TABLE usage_snapshots ADD COLUMN ds_balance REAL DEFAULT 0")
             last = conn.execute("SELECT ts FROM usage_snapshots ORDER BY ts DESC LIMIT 1").fetchone()
             if last and (now_ts - int(last["ts"])) < min_interval_sec:
                 return False
             conn.execute(
                 """
                 INSERT INTO usage_snapshots
-                (ts, day, hour, ag_5h_pct, ag_wk_pct, ag_tokens_total, cdx_5h_pct, cdx_wk_pct, volc_5h_pct, volc_wk_pct, wb_points, ds_balance, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (ts, day, hour, ag_5h_pct, ag_wk_pct, ag_tokens_total, cdx_5h_pct, cdx_wk_pct, volc_5h_pct, volc_wk_pct, wb_points, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (now_ts, day, hour, ag_5h, ag_wk, ag_total, cdx_5h, cdx_wk, 0.0, 0.0, wb_pts, ds_bal, now_str),
+                (now_ts, day, hour, ag_5h, ag_wk, ag_total, cdx_5h, cdx_wk, 0.0, 0.0, wb_pts, now_str),
             )
             # Prune snapshots older than 30 days
             conn.execute("DELETE FROM usage_snapshots WHERE ts < ?", (now_ts - 30 * 86400,))
