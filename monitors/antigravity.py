@@ -530,12 +530,12 @@ def get_antigravity_status():
     }
 
     # 1. 检测本地进程 (复用共享短期缓存，避免高频 fork ps)
+    main_pids = []
+    ls_pids = []
+    cdp_port = 58321
     try:
         from monitors import get_cached_ps_output
         ps_output = get_cached_ps_output()
-        main_pids = []
-        ls_pids = []
-        cdp_port = 58321
 
         for line in ps_output.splitlines():
             line_strip = line.strip()
